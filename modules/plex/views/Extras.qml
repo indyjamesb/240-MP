@@ -75,6 +75,10 @@ FocusScope {
                 partKey: d.partKey,
                 partId: d.partId,
                 title: d.title,
+                type: d.type || "",
+                grandparentTitle: d.grandparentTitle || "",
+                parentIndex: d.parentIndex || 0,
+                index: d.index || 0,
                 viewOffset: d.viewOffset || 0,
                 duration: d.duration || 0,
                 audioStreams: d.audioStreams || [],
@@ -85,6 +89,7 @@ FocusScope {
                 sessionId: extrasRoot.sessionId,
                 isTranscoding: d.forceTranscode || false,
                 imageSubtitleIds: imageSubs,
+                markers: d.markers || [],
                 allowAutoplay: false
             }, { currentIndex: itemList.currentIndex })
         }

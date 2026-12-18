@@ -173,6 +173,10 @@ FocusScope {
                 partKey: d.partKey,
                 partId: d.partId,
                 title: d.title,
+                type: d.type || "",
+                grandparentTitle: d.grandparentTitle || "",
+                parentIndex: d.parentIndex || 0,
+                index: d.index || 0,
                 viewOffset: d.viewOffset || 0,
                 duration: d.duration || 0,
                 audioStreams: d.audioStreams || [],
@@ -182,7 +186,8 @@ FocusScope {
                 selectedSubtitleUrl: subUrl,
                 sessionId: detailRoot.sessionId,
                 isTranscoding: d.forceTranscode || false,
-                imageSubtitleIds: imageSubs
+                imageSubtitleIds: imageSubs,
+                markers: d.markers || []
             }, {})
         }
 

@@ -19,6 +19,11 @@ FocusScope {
     property string sessionId:    navParams.sessionId    || ""
     property int    viewOffset:   navParams.viewOffset   || 0
     property string itemTitle:    navParams.title        || ""
+    // Episode context for the OSC's now-playing title (see osdTitle()).
+    property string itemType:     navParams.type             || ""
+    property string showTitle:    navParams.grandparentTitle || ""
+    property int    seasonNum:    navParams.parentIndex      || 0
+    property int    episodeNum:   navParams.index            || 0
     property var    audioStreams:     navParams.audioStreams     || []
     property var    subtitleStreams:  navParams.subtitleStreams  || []
     property int    audioIdx:    0
@@ -65,6 +70,18 @@ FocusScope {
 
     property int lastKnownPositionMs: 0
     property int lastKnownDurationMs: 0
+
+    // Intro/credits skip. markers come from buildItemDetail ({type, startMs,
+    // endMs}); skipMode is "off", "auto" or "button", resolved once by
+    // resolveSkipMode. activeMarkerIdx is the marker the playhead is inside (-1
+    // for none). skippedMarkers records markers already auto-skipped by index, so
+    // rewinding into one plays it instead of skipping again — per marker rather
+    // than per type because an episode can carry more than one credits marker.
+    property var    markers:          navParams.markers || []
+    property string skipMode:         "off"
+    property int    activeMarkerIdx:  -1
+    property var    skippedMarkers:   ({})
+    property bool   skipPromptShown:  false
 
     focus: true
 
@@ -249,12 +266,21 @@ FocusScope {
         startTimer.restart()
     }
 
+    // Now-playing title for mpv's OSC: "SHOW\nS1E2 - EPISODE" for an episode
+    // (two lines), the item's own title otherwise.
+    function osdTitle() {
+        if (itemType === "episode" && showTitle !== "")
+            return showTitle + "\n" + "S" + seasonNum + "E" + episodeNum + " - " + itemTitle
+        return itemTitle
+    }
+
     function doStartPlayback(offsetMs) {
         if (isTranscoding && selectedSubtitleIsImage()) {
             // Image subs are burned into the transcode, so mpv has no track to
             // switch. The HLS timeline was requested from 0; seek to the resume
             // point so everything before it stays seekable.
-            mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0, 0, -1, [], [], false, -1, 0.0, plexToken)
+            mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0, 0, -1, [], [], false, -1, 0.0, plexToken,
+                                      false, "", false, [], 0.0, false, [], "", [], [osdTitle()])
             return
         }
         // Direct play selects the file's audio track. A transcode already has
@@ -263,7 +289,8 @@ FocusScope {
         var sub = buildSubArgs(isTranscoding)
         var audioTrack = isTranscoding ? 0 : (audioIdx + 1)
         mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0,
-                                   audioTrack, sub.track, sub.urls, [], false, -1, 0.0, plexToken)
+                                   audioTrack, sub.track, sub.urls, [], false, -1, 0.0, plexToken,
+                                   false, "", false, [], 0.0, false, [], "", [], [osdTitle()])
     }
 
     function startFromBeginning() {
@@ -282,6 +309,56 @@ FocusScope {
         return m + ":" + (sec < 10 ? "0" : "") + sec
     }
 
+    // Resolve the skip mode from the skip_credits setting; it applies to intro
+    // and credits markers alike. Nothing applies without Plex Pass on the
+    // signed-in account: module settings are shared by every profile and outlive
+    // a lapsed subscription, so the stored value alone isn't enough (see
+    // PlexBackend::has_plex_pass).
+    function resolveSkipMode() {
+        skipMode = plexBackend.has_plex_pass()
+                 ? (appCore.get_setting(moduleRoot.moduleId, "skip_credits") || "off")
+                 : "off"
+    }
+
+    function findActiveMarker(ms) {
+        for (var i = 0; i < markers.length; i++) {
+            if (ms >= markers[i].startMs && ms < markers[i].endMs) return i
+        }
+        return -1
+    }
+
+    // Called on every position update while there are markers. Acts only when the
+    // playhead crosses into or out of a marker.
+    function trackMarkers(ms) {
+        var idx = findActiveMarker(ms)
+        if (idx === activeMarkerIdx) return
+        activeMarkerIdx = idx
+
+        var mode = "off"
+        if (idx >= 0) {
+            mode = skipMode
+            if (mode === "auto" && skippedMarkers[idx]) mode = "off"
+        }
+
+        if (mode === "auto") {
+            markSkipped(idx)
+            // Skipping the final credits seeks to (about) the end of the file,
+            // which lands on the ordinary EOF path — autoplay / queue advance.
+            mpvController.seekTo(markers[idx].endMs)
+        }
+
+        var wantPrompt = (mode === "button")
+        if (wantPrompt && !skipPromptShown)      mpvController.showOsdSkipPrompt()
+        else if (!wantPrompt && skipPromptShown) mpvController.clearOsdPrompt()
+        skipPromptShown = wantPrompt
+    }
+
+    function markSkipped(idx) {
+        var s = Object.assign({}, skippedMarkers)
+        s[idx] = true
+        skippedMarkers = s
+    }
+
     Connections {
         target: plexBackend
         function onErrorOccurred(msg) { console.log("[Player] Backend error: " + msg) }
@@ -298,8 +375,9 @@ FocusScope {
                 pendingRetryTranscode = false
                 isTranscoding = true
                 // Fallback transcode was requested at offset 0 (full timeline).
-                // doStartPlayback seeks to the resume point and loads text subs
-                // the same way a planned transcode does.
+                // doStartPlayback seeks to the resume point, passes the OSC
+                // title, and loads text subs the same way a planned transcode
+                // does. Image subs stay burned (no mpv track).
                 playerRoot.streamUrl = url
                 playerRoot.plexToken = plexToken
                 doStartPlayback(viewOffset)
@@ -341,6 +419,10 @@ FocusScope {
         partKey     = detail.partKey      || ""
         partId      = detail.partId       || ""
         itemTitle   = detail.title        || ""
+        itemType    = detail.type             || ""
+        showTitle   = detail.grandparentTitle || ""
+        seasonNum   = detail.parentIndex      || 0
+        episodeNum  = detail.index            || 0
         audioStreams    = detail.audioStreams    || []
         subtitleStreams = detail.subtitleStreams || []
         isTranscoding   = detail.forceTranscode  || false
@@ -360,6 +442,10 @@ FocusScope {
         lastKnownPositionMs  = 0
         lastKnownDurationMs  = 0
         sessionId            = newSessionId()
+        // This episode's markers; the per-marker skip state belonged to the last
+        // one. (The OSD's own SKIP state went with the previous mpv process.)
+        markers              = detail.markers || []
+        skippedMarkers       = ({})
 
         // Repoint the BACK target so exiting returns to THIS episode's detail
         // screen, not the one we auto-advanced from. Item.qml reloads from
@@ -418,13 +504,29 @@ FocusScope {
                 // First position update means mpv is up and playing — drop the
                 // loading indicator (mpv's own window now covers the screen).
                 playerRoot.playbackStarted = true
+                if (playerRoot.markers.length > 0) playerRoot.trackMarkers(ms)
             }
         }
         function onDurationChanged(ms) {
             if (ms > 0) playerRoot.lastKnownDurationMs = ms
         }
 
+        // SKIP pressed in the OSD (mpv-osc.lua → MpvController::skipRequested).
+        function onSkipRequested() {
+            var idx = playerRoot.activeMarkerIdx
+            if (idx < 0) return
+            playerRoot.markSkipped(idx)
+            mpvController.seekTo(playerRoot.markers[idx].endMs)
+            mpvController.clearOsdPrompt()
+            playerRoot.skipPromptShown = false
+        }
+
         function onPlaybackEnded(finalPositionMs, finalDurationMs, reason) {
+            // mpv has exited and taken its OSD state with it. Reset ours so the
+            // next launch (transcode retry or the next episode) starts clean.
+            playerRoot.activeMarkerIdx = -1
+            playerRoot.skipPromptShown = false
+
             if (reason === "failed") {
                 if (!isTranscoding) {
                     // Direct play failed (e.g. HTTP 500 from PMS on WAN). Retry
@@ -487,6 +589,7 @@ FocusScope {
         // once the user touches it, but accept the legacy "ON" string too.
         var autoplayRaw = appCore.get_setting(moduleRoot.moduleId, "autoplay_next_episode")
         autoplayNext  = allowAutoplay && (autoplayRaw === true || autoplayRaw === "ON")
+        resolveSkipMode()
 
         if (resumeSetting === "ask" && viewOffset > 0) {
             overlayVisible = true
