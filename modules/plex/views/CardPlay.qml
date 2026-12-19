@@ -136,11 +136,16 @@ FocusScope {
                 sessionId:          cardRoot.sessionId,
                 viewOffset:         d.viewOffset || 0,
                 title:              d.title,
+                type:               d.type || "",
+                grandparentTitle:   d.grandparentTitle || "",
+                parentIndex:        d.parentIndex || 0,
+                index:              d.index || 0,
                 audioStreams:       d.audioStreams,
                 subtitleStreams:    d.subtitleStreams,
                 isTranscoding:      d.forceTranscode || false,
                 selectedAudioId:    d.selectedAudioId,
                 selectedSubtitleId: d.selectedSubtitleId,
+                markers:            d.markers || [],
                 // A shuffle card is a jukebox: report no timeline, so it leaves the
                 // show's watched state and Continue Watching untouched.
                 trackProgress:      d.trackProgress !== false,

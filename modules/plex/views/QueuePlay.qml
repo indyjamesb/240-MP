@@ -162,11 +162,16 @@ FocusScope {
                 // prompt on the first one either — every later item starts at 0 too.
                 viewOffset:         0,
                 title:              d.title,
+                type:               d.type || "",
+                grandparentTitle:   d.grandparentTitle || "",
+                parentIndex:        d.parentIndex || 0,
+                index:              d.index || 0,
                 audioStreams:       d.audioStreams,
                 subtitleStreams:    d.subtitleStreams,
                 isTranscoding:      d.forceTranscode || false,
                 selectedAudioId:    d.selectedAudioId,
                 selectedSubtitleId: d.selectedSubtitleId,
+                markers:            d.markers || [],
                 // The queue owns advancing: the season-based autoplay chain must
                 // not also fire at the end of an episode inside a playlist. A
                 // jukebox is the other way round — it rides on that same chain,

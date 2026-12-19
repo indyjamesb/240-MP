@@ -42,7 +42,12 @@ public:
                                   bool imageContent = false,
                                   const QStringList &extraArgs = {},
                                   const QString &jellyfinToken = {},
-                                  const QStringList &extraUrls = {});
+                                  const QStringList &extraUrls = {},
+                                  // Now-playing title for the OSC, aligned with
+                                  // [url] + extraUrls. "\n" splits a two-line title
+                                  // (e.g. "SHOW\nS1E2 - EPISODE"); an empty entry or
+                                  // a missing list falls back to mpv's media-title.
+                                  const QStringList &titles = {});
     Q_INVOKABLE void stop();
     Q_INVOKABLE void seekTo(int positionMs);
     Q_INVOKABLE void sendKey(const QString &key);
@@ -133,6 +138,7 @@ private:
     QString       m_inputConfPath;
     QString       m_logFilePath;
     QString       m_subInfoPath;       // JSON map: external sub URL -> friendly name (for the OSC)
+    QString       m_titleInfoPath;     // JSON map: playlist entry -> now-playing title (for the OSC)
     QString       m_lastEndFileReason;  // mpv end-file "reason" for the current session
     // Set when this session passed --start; cleared once mpv has applied it. See
     // onIpcReadyRead's playback-restart handling for why the option can't just stay set.
@@ -147,4 +153,14 @@ private:
     bool          m_hasMpvOscScript     = false;
     bool          m_hasAmbientOscScript = false;
     bool          m_hasMediaKeysScript  = false;
+
+    // Session volume memory. A volume the user sets during playback carries into
+    // every later play until the app exits (deliberately not written to config:
+    // it's an in-the-moment tweak, and mpv.conf stays the baseline after a
+    // restart). Mute is never carried over. Not used when the launch has audio
+    // disabled (muteAudio). See onIpcReadyRead for how a change is detected.
+    double        m_rememberedVolume = -1.0;  // < 0: nothing remembered yet
+    double        m_launchVolume     = -1.0;  // first volume mpv reported this launch
+    double        m_volumeMax        = 1000.0; // mpv's volume-max this launch (1000 = option ceiling until known)
+    bool          m_trackVolume      = false; // this launch has audio
 };
